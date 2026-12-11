@@ -54,9 +54,16 @@ def load_entries(path: Path = DATA_FILE) -> list[dict]:
         return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return []
-    return data if isinstance(data, list) else []
+    except json.JSONDecodeError as exc:
+        # Never fall back to [] here: the next `add` would save that empty
+        # list over the file and silently erase the whole grind history.
+        raise ValueError(
+            f"{path} is not valid JSON ({exc}); fix or move it aside, "
+            "refusing to overwrite it"
+        ) from exc
+    if not isinstance(data, list):
+        raise ValueError(f"{path} must contain a JSON list of entries")
+    return data
 
 
 def save_entries(entries: list[dict], path: Path = DATA_FILE) -> None:
@@ -270,7 +277,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
