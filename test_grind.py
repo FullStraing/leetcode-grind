@@ -1,6 +1,8 @@
 """Tests for grind.py — run with: python -m unittest -v"""
+import tempfile
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 
 import grind
 
@@ -87,6 +89,28 @@ class TestReviewDone(unittest.TestCase):
         self.assertFalse(grind.mark_reviewed(entries, "Binary Search"))
         self.assertFalse(grind.mark_reviewed(entries, "Two Sum".replace("Two", "Three")))
         self.assertTrue(entries[0]["review"])
+
+
+class TestLoadEntries(unittest.TestCase):
+    def test_missing_file_is_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(grind.load_entries(Path(tmp) / "nope.json"), [])
+
+    def test_corrupt_file_raises_instead_of_wiping_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "grind_data.json"
+            path.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                grind.load_entries(path)
+            # The corrupt file is left untouched for manual recovery.
+            self.assertEqual(path.read_text(encoding="utf-8"), "{not json")
+
+    def test_non_list_json_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "grind_data.json"
+            path.write_text('{"title": "Two Sum"}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                grind.load_entries(path)
 
 
 if __name__ == "__main__":
