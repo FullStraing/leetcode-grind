@@ -63,7 +63,50 @@ def load_entries(path: Path = DATA_FILE) -> list[dict]:
         ) from exc
     if not isinstance(data, list):
         raise ValueError(f"{path} must contain a JSON list of entries")
+    for i, entry in enumerate(data, 1):
+        _validate_entry(entry, f"{path} entry #{i}", "; fix or move the file aside")
     return data
+
+
+def _validate_entry(entry, where: str, hint: str = "") -> dict:
+    """Enforce the entry shape stats/streaks assume, normalising in place.
+
+    A hand-edited or half-written entry must fail here with its position,
+    not as a KeyError/TypeError traceback inside stats — and a basic-format
+    date (20261116) must not slip in, since current_streak compares date
+    strings while longest_streak parses them, so the two would disagree.
+    """
+    def fail(reason: str):
+        raise ValueError(f"{where}: {reason}{hint}")
+
+    if not isinstance(entry, dict):
+        fail("must be an object")
+    title = entry.get("title")
+    if not isinstance(title, str) or not title.strip():
+        fail("title must be a non-empty string")
+    entry["title"] = title.strip()
+    for field, allowed in (("difficulty", DIFFICULTIES), ("pattern", PATTERNS)):
+        value = entry.get(field)
+        if not isinstance(value, str) or value.strip().lower() not in allowed:
+            fail(f"{field} must be one of: {', '.join(allowed)}")
+        entry[field] = value.strip().lower()
+    minutes = entry.get("minutes")
+    if minutes is not None and (
+        not isinstance(minutes, int) or isinstance(minutes, bool) or minutes <= 0
+    ):
+        fail("minutes must be a positive whole number")
+    entry.setdefault("minutes", None)
+    raw_date = entry.get("date")
+    try:
+        parsed = date.fromisoformat(raw_date)
+    except (TypeError, ValueError):
+        fail("date must be YYYY-MM-DD")
+    if parsed.isoformat() != raw_date:
+        fail("date must be YYYY-MM-DD")
+    if "review" in entry and not isinstance(entry["review"], bool):
+        fail("review must be true or false")
+    entry.setdefault("review", False)
+    return entry
 
 
 def save_entries(entries: list[dict], path: Path = DATA_FILE) -> None:
@@ -74,14 +117,17 @@ def save_entries(entries: list[dict], path: Path = DATA_FILE) -> None:
 def add_entry(entries: list[dict], title: str, difficulty: str,
               pattern: str, minutes: int | None = None,
               on: date | None = None, review: bool = False) -> dict:
-    entry = {
-        "title": title.strip(),
-        "difficulty": difficulty.lower(),
-        "pattern": pattern.lower(),
+    # Validate before appending so a rejected add leaves entries untouched.
+    # cmd_add pre-checks difficulty/pattern for a friendlier message, but
+    # an empty title or non-positive minutes only get caught here.
+    entry = _validate_entry({
+        "title": title,
+        "difficulty": difficulty,
+        "pattern": pattern,
         "minutes": minutes,
         "date": (on or date.today()).isoformat(),
         "review": bool(review),
-    }
+    }, "new entry")
     entries.append(entry)
     return entry
 
